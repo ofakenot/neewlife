@@ -1252,65 +1252,59 @@ function requestLoginLocation() {
 }
 
 function geoErrorMessage(err) {
-    if (err?.code === 1) return 'Localização bloqueada no navegador. Clique no cadeado ao lado do endereço do site, permita a Localização e recarregue a página.';
+    if (err?.code === 1) return 'A localização não foi permitida, e sem ela o acesso não é liberado. Marque a caixa de novo e clique em Permitir. Se o navegador não perguntar, clique no cadeado ao lado do endereço do site, ative Localização e recarregue a página.';
     if (err?.code === 'unsupported') return 'Este navegador não informa a localização. Use o Chrome, Safari ou Edge atualizados.';
-    return 'Não foi possível obter a localização. Ative o GPS / serviços de localização do aparelho e tente de novo.';
+    return 'Não foi possível obter a localização. Ative o GPS / serviços de localização do aparelho e marque a caixa de novo.';
 }
 
 function setupLoginGate(form, passwordField) {
     const submitButton = form.querySelector('button[type="submit"], input[type="submit"]');
-    // Fica entre o usuário e a senha: primeiro aceita e permite, depois digita a senha.
+    // Fica entre o usuário e a senha: primeiro aceita o termo, depois digita a senha.
     const anchor = passwordField.closest('label') || form.querySelector('#loginError') || submitButton;
     if (!anchor || form.querySelector('.nl-login-gate')) return;
 
     const gate = document.createElement('div');
     gate.className = 'nl-login-gate';
-    gate.style.cssText = 'display:grid;gap:10px;margin:4px 0 6px;padding:12px;border:1px solid rgba(100,116,139,.28);border-radius:14px;background:rgba(255,255,255,.55);text-align:left';
+    gate.style.cssText = 'display:grid;gap:6px;margin:2px 0 4px;text-align:left';
     gate.innerHTML = `
-        <label style="display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.45;cursor:pointer;font-weight:500">
-            <input type="checkbox" id="nlTermsCheck" style="margin-top:2px;width:17px;height:17px;flex:none;accent-color:#4f46e5">
-            <span>Li e aceito o <a href="#" id="nlTermsOpen" style="text-decoration:underline;font-weight:800">Termo de Acesso e Monitoramento</a>. Cada tentativa de login registra IP, dados do dispositivo e localização exata.</span>
+        <label style="display:flex;gap:9px;align-items:center;font-size:12.5px;line-height:1.4;cursor:pointer;font-weight:600">
+            <input type="checkbox" id="nlTermsCheck" style="width:17px;height:17px;flex:none;accent-color:#4f46e5">
+            <span>Li e aceito o <a href="#" id="nlTermsOpen" style="text-decoration:underline;font-weight:800">Termo de Acesso e Monitoramento</a></span>
         </label>
-        <button type="button" id="nlGeoBtn" class="outline-btn" style="width:100%;justify-content:center;font-weight:700">📍 Permitir localização</button>
-        <div id="nlGateStatus" style="font-size:12px;line-height:1.4;color:#475569"></div>`;
+        <div id="nlGateStatus" style="font-size:12px;line-height:1.4;color:#b91c1c;display:none"></div>`;
     anchor.parentNode.insertBefore(gate, anchor);
 
     const check = gate.querySelector('#nlTermsCheck');
-    const geoBtn = gate.querySelector('#nlGeoBtn');
     const status = gate.querySelector('#nlGateStatus');
     const originalPlaceholder = passwordField.getAttribute('placeholder') || 'Digite sua senha';
     let busy = false;
+
+    const showError = msg => { status.textContent = msg || ''; status.style.display = msg ? '' : 'none'; };
 
     const update = () => {
         const ready = check.checked && Boolean(loginGeo);
         passwordField.disabled = !ready;
         passwordField.placeholder = ready ? originalPlaceholder
-            : (!check.checked ? 'Aceite o termo para liberar' : 'Permita a localização para liberar');
+            : (!check.checked ? 'Aceite o termo para liberar' : 'Aguardando o navegador...');
         if (!ready) passwordField.value = '';
         if (submitButton) submitButton.disabled = !ready || busy;
-        geoBtn.disabled = !check.checked || busy;
-        geoBtn.style.display = loginGeo ? 'none' : '';
-        geoBtn.style.opacity = geoBtn.disabled ? '.55' : '1';
-        if (loginGeo) {
-            status.style.color = '#047857';
-            status.textContent = `📍 Localização confirmada (precisão de ~${Math.round(loginGeo.accuracy)} m). Senha liberada.`;
-        }
     };
     loginGateUpdate = update;
 
+    // Ao aceitar o termo, o navegador já pede a localização (sem botão extra).
     const askLocation = async () => {
-        if (!check.checked) return;
-        busy = true; update();
-        status.style.color = '#475569';
-        status.textContent = 'Aguardando a permissão de localização do navegador...';
+        if (!check.checked || busy) return;
+        busy = true; showError(''); update();
         try {
             await requestLoginLocation();
             busy = false; update();
             passwordField.focus();
         } catch (err) {
-            busy = false; loginGeo = null; update();
-            status.style.color = '#b91c1c';
-            status.textContent = geoErrorMessage(err);
+            busy = false; loginGeo = null;
+            check.checked = false; // marcar de novo tenta outra vez
+            localStorage.removeItem('nl_terms_accepted');
+            update();
+            showError(geoErrorMessage(err));
         }
     };
 
@@ -1332,24 +1326,33 @@ function setupLoginGate(form, passwordField) {
     check.addEventListener('change', () => {
         if (check.checked) {
             localStorage.setItem('nl_terms_accepted', NL_TERMS_VERSION);
+            askLocation();
         } else {
             localStorage.removeItem('nl_terms_accepted');
             loginGeo = null;
-            status.textContent = '';
+            showError('');
         }
         update();
-        if (check.checked && !loginGeo) askLocation();
     });
-    geoBtn.addEventListener('click', askLocation);
 
-    // Já aceitou neste navegador e já deu permissão antes: libera direto.
+    // Já aceitou neste navegador e a localização já está permitida: libera direto.
     check.checked = localStorage.getItem('nl_terms_accepted') === NL_TERMS_VERSION;
     update();
-    if (check.checked && navigator.permissions?.query) {
-        navigator.permissions.query({ name: 'geolocation' }).then(p => {
-            if (p.state === 'granted') askLocation();
-            else if (p.state === 'denied') { status.style.color = '#b91c1c'; status.textContent = geoErrorMessage({ code: 1 }); }
-        }).catch(() => {});
+    if (check.checked) {
+        if (navigator.permissions?.query) {
+            navigator.permissions.query({ name: 'geolocation' }).then(p => {
+                if (p.state === 'denied') {
+                    check.checked = false;
+                    localStorage.removeItem('nl_terms_accepted');
+                    update();
+                    showError(geoErrorMessage({ code: 1 }));
+                } else {
+                    askLocation();
+                }
+            }).catch(() => askLocation());
+        } else {
+            askLocation();
+        }
     }
 }
 
