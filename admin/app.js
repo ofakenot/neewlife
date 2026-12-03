@@ -1168,17 +1168,219 @@ function getLoginField(form, selectors) {
     return null;
 }
 
+// TERMO DE ACESSO + LOCALIZAÇÃO
+// A senha só pode ser digitada depois que a pessoa aceita o termo e permite a
+// localização. O servidor (nl_login) também recusa login sem os dois e guarda
+// IP, dispositivo e localização de toda tentativa.
+const NL_TERMS_VERSION = '2026-12-03';
+const NL_TERMS_HTML = `
+    <h2>Termo de Acesso e Monitoramento</h2>
+    <p class="text-xs text-slate-500 mb-3">newlife.system · versão ${NL_TERMS_VERSION}</p>
+    <div class="nl-terms-body" style="max-height:52vh;overflow:auto;font-size:13px;line-height:1.55;text-align:left;padding-right:6px">
+        <p>Ao marcar <b>"Li e aceito"</b> e continuar, você declara estar ciente e de acordo com o seguinte:</p>
+        <ol style="padding-left:18px;margin:10px 0;display:grid;gap:8px;list-style:decimal">
+            <li><b>Uso restrito.</b> Este sistema é exclusivo de pessoas autorizadas pela empresa. O acesso é pessoal e a senha não pode ser compartilhada.</li>
+            <li><b>Registro de toda tentativa.</b> Cada tentativa de login, com sucesso ou não, é registrada com: data e hora, usuário digitado, endereço IP, país de origem da conexão, navegador e versão, sistema operacional, modelo do aparelho (quando o navegador informa), idioma, fuso horário, tamanho de tela, número de processadores e memória do aparelho, tipo de conexão e a <b>localização exata</b> (latitude, longitude e precisão) do aparelho no momento do login.</li>
+            <li><b>Localização obrigatória.</b> A localização é obtida pelo navegador e só com a sua permissão. Sem permitir a localização, o campo de senha não é liberado e o acesso não acontece.</li>
+            <li><b>Finalidade.</b> Os dados servem para segurança, auditoria e prevenção de acessos indevidos. Eles ficam guardados e podem ser consultados pela administração da empresa.</li>
+            <li><b>Bloqueio automático.</b> Tentativas repetidas com senha errada bloqueiam temporariamente o acesso a partir da mesma conexão.</li>
+            <li><b>Acesso indevido.</b> Tentativas de acesso não autorizado ficam registradas e podem ser usadas como prova e comunicadas às autoridades.</li>
+        </ol>
+        <p>Se você não concorda com este termo, não continue.</p>
+    </div>
+    <div class="flex gap-2 mt-4 justify-end">
+        <button type="button" class="outline-btn nl-terms-close">Fechar</button>
+        <button type="button" class="primary-btn nl-terms-accept">Li e aceito</button>
+    </div>`;
+
+let loginGeo = null;          // { latitude, longitude, accuracy, at }
+let loginGateUpdate = null;   // atualiza o estado da trava de login
+
+async function collectDeviceInfo() {
+    const n = navigator;
+    const info = {
+        userAgent: n.userAgent,
+        platform: n.userAgentData?.platform || n.platform || null,
+        mobile: n.userAgentData?.mobile ?? /Mobi|Android|iPhone|iPad/i.test(n.userAgent),
+        language: n.language || null,
+        languages: Array.from(n.languages || []).slice(0, 5),
+        timezone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return null; } })(),
+        timezoneOffsetMin: new Date().getTimezoneOffset(),
+        screen: `${screen.width}x${screen.height}`,
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+        pixelRatio: window.devicePixelRatio || 1,
+        colorDepth: screen.colorDepth || null,
+        cpuCores: n.hardwareConcurrency || null,
+        memoryGB: n.deviceMemory || null,
+        touchPoints: n.maxTouchPoints || 0,
+        connection: n.connection ? { type: n.connection.effectiveType || null, downlinkMbps: n.connection.downlink || null } : null,
+        cookiesEnabled: n.cookieEnabled,
+        page: location.origin + location.pathname
+    };
+    try {
+        if (n.userAgentData?.getHighEntropyValues) {
+            const he = await n.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'fullVersionList']);
+            info.model = he.model || null;
+            info.platformVersion = he.platformVersion || null;
+            info.architecture = he.architecture || null;
+            info.browsers = (he.fullVersionList || []).map(x => `${x.brand} ${x.version}`).slice(0, 4);
+        }
+    } catch (e) { /* navegador não informa */ }
+    return info;
+}
+
+function requestLoginLocation() {
+    return new Promise((resolve, reject) => {
+        if (!window.isSecureContext || !navigator.geolocation) {
+            reject({ code: 'unsupported' });
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            pos => {
+                loginGeo = {
+                    latitude: pos.coords.latitude,
+                    longitude: pos.coords.longitude,
+                    accuracy: pos.coords.accuracy,
+                    at: Date.now()
+                };
+                resolve(loginGeo);
+            },
+            err => reject(err),
+            { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+        );
+    });
+}
+
+function geoErrorMessage(err) {
+    if (err?.code === 1) return 'Localização bloqueada no navegador. Clique no cadeado ao lado do endereço do site, permita a Localização e recarregue a página.';
+    if (err?.code === 'unsupported') return 'Este navegador não informa a localização. Use o Chrome, Safari ou Edge atualizados.';
+    return 'Não foi possível obter a localização. Ative o GPS / serviços de localização do aparelho e tente de novo.';
+}
+
+function setupLoginGate(form, passwordField) {
+    const submitButton = form.querySelector('button[type="submit"], input[type="submit"]');
+    // Fica entre o usuário e a senha: primeiro aceita e permite, depois digita a senha.
+    const anchor = passwordField.closest('label') || form.querySelector('#loginError') || submitButton;
+    if (!anchor || form.querySelector('.nl-login-gate')) return;
+
+    const gate = document.createElement('div');
+    gate.className = 'nl-login-gate';
+    gate.style.cssText = 'display:grid;gap:10px;margin:4px 0 6px;padding:12px;border:1px solid rgba(100,116,139,.28);border-radius:14px;background:rgba(255,255,255,.55);text-align:left';
+    gate.innerHTML = `
+        <label style="display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.45;cursor:pointer;font-weight:500">
+            <input type="checkbox" id="nlTermsCheck" style="margin-top:2px;width:17px;height:17px;flex:none;accent-color:#4f46e5">
+            <span>Li e aceito o <a href="#" id="nlTermsOpen" style="text-decoration:underline;font-weight:800">Termo de Acesso e Monitoramento</a>. Cada tentativa de login registra IP, dados do dispositivo e localização exata.</span>
+        </label>
+        <button type="button" id="nlGeoBtn" class="outline-btn" style="width:100%;justify-content:center;font-weight:700">📍 Permitir localização</button>
+        <div id="nlGateStatus" style="font-size:12px;line-height:1.4;color:#475569"></div>`;
+    anchor.parentNode.insertBefore(gate, anchor);
+
+    const check = gate.querySelector('#nlTermsCheck');
+    const geoBtn = gate.querySelector('#nlGeoBtn');
+    const status = gate.querySelector('#nlGateStatus');
+    const originalPlaceholder = passwordField.getAttribute('placeholder') || 'Digite sua senha';
+    let busy = false;
+
+    const update = () => {
+        const ready = check.checked && Boolean(loginGeo);
+        passwordField.disabled = !ready;
+        passwordField.placeholder = ready ? originalPlaceholder
+            : (!check.checked ? 'Aceite o termo para liberar' : 'Permita a localização para liberar');
+        if (!ready) passwordField.value = '';
+        if (submitButton) submitButton.disabled = !ready || busy;
+        geoBtn.disabled = !check.checked || busy;
+        geoBtn.style.display = loginGeo ? 'none' : '';
+        geoBtn.style.opacity = geoBtn.disabled ? '.55' : '1';
+        if (loginGeo) {
+            status.style.color = '#047857';
+            status.textContent = `📍 Localização confirmada (precisão de ~${Math.round(loginGeo.accuracy)} m). Senha liberada.`;
+        }
+    };
+    loginGateUpdate = update;
+
+    const askLocation = async () => {
+        if (!check.checked) return;
+        busy = true; update();
+        status.style.color = '#475569';
+        status.textContent = 'Aguardando a permissão de localização do navegador...';
+        try {
+            await requestLoginLocation();
+            busy = false; update();
+            passwordField.focus();
+        } catch (err) {
+            busy = false; loginGeo = null; update();
+            status.style.color = '#b91c1c';
+            status.textContent = geoErrorMessage(err);
+        }
+    };
+
+    const openTerms = e => {
+        e?.preventDefault();
+        const m = modal(NL_TERMS_HTML);
+        m.style.zIndex = '4000'; // acima da tela de login
+        m.querySelector('.nl-terms-close').onclick = () => m.remove();
+        m.querySelector('.nl-terms-accept').onclick = () => {
+            check.checked = true;
+            localStorage.setItem('nl_terms_accepted', NL_TERMS_VERSION);
+            m.remove();
+            update();
+            askLocation();
+        };
+    };
+
+    gate.querySelector('#nlTermsOpen').addEventListener('click', openTerms);
+    check.addEventListener('change', () => {
+        if (check.checked) {
+            localStorage.setItem('nl_terms_accepted', NL_TERMS_VERSION);
+        } else {
+            localStorage.removeItem('nl_terms_accepted');
+            loginGeo = null;
+            status.textContent = '';
+        }
+        update();
+        if (check.checked && !loginGeo) askLocation();
+    });
+    geoBtn.addEventListener('click', askLocation);
+
+    // Já aceitou neste navegador e já deu permissão antes: libera direto.
+    check.checked = localStorage.getItem('nl_terms_accepted') === NL_TERMS_VERSION;
+    update();
+    if (check.checked && navigator.permissions?.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then(p => {
+            if (p.state === 'granted') askLocation();
+            else if (p.state === 'denied') { status.style.color = '#b91c1c'; status.textContent = geoErrorMessage({ code: 1 }); }
+        }).catch(() => {});
+    }
+}
+
 async function authenticateLogin(username, password) {
     const normalizedUsername = String(username || '').trim().toLowerCase();
     const normalizedPassword = String(password || '').trim();
     if (!normalizedUsername || !normalizedPassword) return { error: 'Informe o usuário e a senha.' };
 
+    const termsAccepted = document.getElementById('nlTermsCheck')?.checked;
+    if (!termsAccepted) return { error: 'Aceite o Termo de Acesso e Monitoramento para entrar.' };
+    if (!loginGeo) return { error: 'Permita a localização para entrar.' };
+    // Localização velha (mais de 2 min): tenta atualizar antes de enviar.
+    if (Date.now() - loginGeo.at > 2 * 60 * 1000) {
+        try { await requestLoginLocation(); } catch (e) { /* usa a última conhecida */ }
+    }
+
     // A senha é conferida só no servidor (função nl_login), que também conta
-    // as tentativas por IP e bloqueia quem erra demais.
+    // as tentativas por IP, bloqueia quem erra demais e registra tudo.
     const client = initializeSupabaseClient();
     if (!client) return { error: 'Sem conexão com o servidor. Tente novamente.' };
 
-    const { data, error } = await client.rpc('nl_login', { p_username: normalizedUsername, p_password: normalizedPassword });
+    const device = await collectDeviceInfo();
+    const { data, error } = await client.rpc('nl_login', {
+        p_username: normalizedUsername,
+        p_password: normalizedPassword,
+        p_device: device,
+        p_latitude: loginGeo.latitude,
+        p_longitude: loginGeo.longitude,
+        p_accuracy: loginGeo.accuracy,
+        p_terms: NL_TERMS_VERSION
+    });
     if (error) {
         console.error('Erro no login:', error);
         return { error: 'Não foi possível realizar o login. Tente novamente.' };
@@ -1189,6 +1391,8 @@ async function authenticateLogin(username, password) {
             const until = data.blocked_until ? new Date(data.blocked_until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
             return { error: `Muitas tentativas erradas. Acesso bloqueado para esta conexão${until ? ` até ${until}` : ''}.` };
         }
+        if (data?.error === 'terms_required') return { error: 'Aceite o Termo de Acesso e Monitoramento para entrar.' };
+        if (data?.error === 'location_required') return { error: 'Permita a localização para entrar.' };
         if (data?.error === 'inactive') return { error: 'Esta conta foi desativada pelo Administrador.' };
         if (data?.error === 'missing') return { error: 'Informe o usuário e a senha.' };
         const left = Number(data?.attempts_left);
@@ -1209,6 +1413,8 @@ function setupLoginEvents() {
     const passwordField = getLoginField(form, ['#loginPassword', 'input[name="password"]', 'input[type="password"]']);
     if (!usernameField || !passwordField) return;
 
+    setupLoginGate(form, passwordField);
+
     form.addEventListener('submit', async event => {
         event.preventDefault();
         event.stopPropagation();
@@ -1228,6 +1434,7 @@ function setupLoginEvents() {
             setLoginError('Não foi possível realizar o login. Tente novamente.');
         } finally {
             if (submitButton) submitButton.disabled = false;
+            if (loginGateUpdate) loginGateUpdate();
         }
     }, true);
 }
@@ -1309,6 +1516,7 @@ function navContent() {
             <button class="side-link ${activeTab === 'catalog' ? 'active' : ''}" data-admin-tab="catalog">${icons.catalog} <span>Catálogo do Sistema</span></button>
             <button class="side-link ${activeTab === 'sales' ? 'active' : ''}" data-admin-tab="sales">${icons.chart} <span>Dar Baixa / Registrar Venda</span></button>
             <button class="side-link ${activeTab === 'backup' ? 'active' : ''}" data-admin-tab="backup">${icons.database} <span>Backup & Importação</span></button>
+            <button class="side-link ${activeTab === 'loginLog' ? 'active' : ''}" data-admin-tab="loginLog">${icons.alert} <span>Tentativas de Login</span></button>
             <button class="side-link ${activeTab === 'adminReports' ? 'active' : ''}" data-admin-tab="adminReports">${icons.reports} <span>Relatórios Globais</span></button>
         ` : `
             <button class="side-link ${activeTab === 'summary' ? 'active' : ''}" data-tab="summary">${icons.summary} <span>Resumo da Equipe</span></button>
@@ -1693,6 +1901,7 @@ function renderAdmin() {
     if (activeTab === 'sellerTotals' || activeTab === 'sellerSheets') return renderSellerTotalsPage();
     if (activeTab === 'wgNotes' && canUseWgNotes()) return renderWgNotesPage();
     if (activeTab === 'backup') return renderBackupPage();
+    if (activeTab === 'loginLog') return renderLoginLogPage();
     if (activeTab === 'adminReports') return renderReportsPage();
     renderAdminHome();
 }
@@ -2577,6 +2786,135 @@ function deleteMotoboy(id) {
             showToast('Motoboy removido!');
             renderMotoboysPage();
         }
+    });
+}
+
+// ABA: TENTATIVAS DE LOGIN (só admin)
+const LOGIN_REASON_LABELS = {
+    ok: ['Entrou', '#047857', '#d1fae5'],
+    senha_errada: ['Senha errada', '#b91c1c', '#fee2e2'],
+    usuario_inexistente: ['Usuário não existe', '#b45309', '#fef3c7'],
+    usuario_travado: ['Usuário travado', '#7c2d12', '#ffedd5'],
+    ip_bloqueado: ['IP bloqueado', '#7f1d1d', '#fecaca'],
+    sem_localizacao: ['Sem localização', '#9a3412', '#ffedd5'],
+    termo_nao_aceito: ['Sem aceite do termo', '#9a3412', '#ffedd5'],
+    conta_desativada: ['Conta desativada', '#475569', '#e2e8f0'],
+    campos_vazios: ['Campos vazios', '#475569', '#e2e8f0']
+};
+
+function loginReasonBadge(a) {
+    let reason = a.reason || (a.success ? 'ok' : 'senha_errada');
+    const reset = reason.endsWith('_zerado');
+    if (reset) reason = reason.replace(/_zerado$/, '');
+    const [label, color, bg] = LOGIN_REASON_LABELS[reason] || [reason, '#475569', '#e2e8f0'];
+    return `<span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;color:${color};background:${bg};white-space:nowrap">${esc(label)}${reset ? ' · zerado' : ''}</span>`;
+}
+
+function describeLoginDevice(a) {
+    const d = a.device || {};
+    const ua = a.user_agent || d.userAgent || '';
+    const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+        : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : (d.platform || '');
+    const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
+        : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari'
+        : (/curl|python|axios|node|Go-http|postman/i.test(ua) ? `Script (${ua.split(/[ /]/)[0]})` : (ua ? 'Outro' : 'Sem navegador'));
+    return [d.model, os, browser, d.screen].filter(Boolean).join(' · ') || '—';
+}
+
+function loginAttemptLocation(a) {
+    if (a.latitude == null || a.longitude == null) return '<span class="text-slate-400">não enviada</span>';
+    const lat = Number(a.latitude).toFixed(6), lng = Number(a.longitude).toFixed(6);
+    const acc = a.accuracy_m != null ? ` ±${Math.round(a.accuracy_m)} m` : '';
+    return `<a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:700;text-decoration:underline">${lat}, ${lng}</a><small class="text-slate-500">${acc}</small>`;
+}
+
+async function renderLoginLogPage() {
+    if (!hasAdminAccess(currentUser)) return;
+    appFrame('Tentativas de Login', 'Toda tentativa de acesso ao painel: IP, país, dispositivo e localização exata, com ou sem sucesso.', `
+        <div id="loginLogBody"><div class="panel glass-panel p-6 text-sm text-slate-500">Carregando tentativas...</div></div>
+    `);
+    const body = document.getElementById('loginLogBody');
+    let attempts = [], blocks = [];
+    try {
+        const [logRes, blockRes] = await Promise.all([
+            supabaseClient.rpc('nl_admin_login_log', { p_limit: 500 }),
+            supabaseClient.rpc('nl_admin_ip_blocks')
+        ]);
+        if (logRes.error) throw logRes.error;
+        if (blockRes.error) throw blockRes.error;
+        attempts = logRes.data || [];
+        blocks = blockRes.data || [];
+    } catch (error) {
+        console.error('Erro ao carregar tentativas de login:', error);
+        if (body) body.innerHTML = '<div class="panel glass-panel p-6 text-sm" style="color:#b91c1c">Não foi possível carregar as tentativas. Verifique se o script seguranca-admin-2-registro-login.sql foi rodado no Supabase.</div>';
+        return;
+    }
+    if (!body || activeTab !== 'loginLog') return;
+
+    const dayAgo = Date.now() - 24 * 3600 * 1000;
+    const last24 = attempts.filter(a => new Date(a.created_at).getTime() > dayAgo);
+    const okCount = last24.filter(a => a.success).length;
+    const failCount = last24.length - okCount;
+    const ips24 = new Set(last24.map(a => a.ip)).size;
+
+    const blocksHtml = blocks.length ? blocks.map(b => `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-red-200 bg-red-50/70">
+            <div class="text-sm"><b>${esc(b.ip)}</b> <span class="text-slate-500">· até ${esc(new Date(b.blocked_until).toLocaleString('pt-BR'))} · ${esc(b.strikes)}º bloqueio · último usuário: ${esc(b.last_username || '—')}</span></div>
+            <button class="outline-btn unblock-ip-btn" data-ip="${esc(b.ip)}" style="white-space:nowrap">Liberar IP</button>
+        </div>`).join('') : '<div class="text-sm text-slate-500">Nenhum IP bloqueado agora.</div>';
+
+    const rows = attempts.map(a => {
+        const details = { device: a.device, headers: a.headers, termo: a.terms_version };
+        return `
+        <tr class="login-log-row" data-search="${esc([a.username, a.ip, a.country, a.reason, describeLoginDevice(a)].join(' ').toLowerCase())}">
+            <td style="white-space:nowrap">${esc(new Date(a.created_at).toLocaleString('pt-BR'))}</td>
+            <td>${loginReasonBadge(a)}</td>
+            <td><b>${esc(a.username || '—')}</b></td>
+            <td style="white-space:nowrap">${esc(a.ip)}${a.country ? ` <small class="text-slate-500">· ${esc(a.country)}</small>` : ''}</td>
+            <td style="min-width:180px">${esc(describeLoginDevice(a))}</td>
+            <td style="white-space:nowrap">${loginAttemptLocation(a)}</td>
+            <td><details><summary style="cursor:pointer;font-size:12px;font-weight:700;color:#4f46e5">ver</summary><pre style="max-width:420px;max-height:260px;overflow:auto;font-size:10.5px;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:10px;margin-top:6px">${esc(JSON.stringify(details, null, 2))}</pre></details></td>
+        </tr>`;
+    }).join('');
+
+    body.innerHTML = `
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div class="metric-card glass-panel"><div class="metric-top"><span>Tentativas (24 h)</span></div><div class="metric-value">${last24.length}</div></div>
+            <div class="metric-card glass-panel"><div class="metric-top"><span>Entradas (24 h)</span></div><div class="metric-value" style="color:#047857">${okCount}</div></div>
+            <div class="metric-card glass-panel"><div class="metric-top"><span>Erros (24 h)</span></div><div class="metric-value" style="color:#b91c1c">${failCount}</div></div>
+            <div class="metric-card glass-panel"><div class="metric-top"><span>IPs diferentes (24 h)</span></div><div class="metric-value">${ips24}</div></div>
+        </div>
+        <div class="panel glass-panel p-5 mb-6">
+            <h2 class="text-base font-extrabold text-slate-900 mb-3">IPs bloqueados agora</h2>
+            <div class="grid gap-2">${blocksHtml}</div>
+        </div>
+        <div class="panel glass-panel p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <h2 class="text-base font-extrabold text-slate-900">Histórico (últimas ${attempts.length})</h2>
+                <div class="flex gap-2">
+                    <input id="loginLogFilter" class="control" placeholder="Filtrar por usuário, IP, país..." style="min-width:230px">
+                    <button id="loginLogRefresh" class="primary-btn">↻ Atualizar</button>
+                </div>
+            </div>
+            <div class="sheet-table-wrap" style="overflow:auto">
+                <table class="sheet-table" style="font-size:12.5px">
+                    <thead><tr><th>Quando</th><th>Resultado</th><th>Usuário digitado</th><th>IP · país</th><th>Dispositivo</th><th>Localização</th><th>Detalhes</th></tr></thead>
+                    <tbody>${rows || '<tr><td colspan="7" class="text-slate-500">Nenhuma tentativa registrada ainda.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>`;
+
+    document.getElementById('loginLogRefresh').onclick = () => renderLoginLogPage();
+    document.getElementById('loginLogFilter').oninput = e => {
+        const q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('.login-log-row').forEach(tr => { tr.style.display = !q || tr.dataset.search.includes(q) ? '' : 'none'; });
+    };
+    document.querySelectorAll('.unblock-ip-btn').forEach(btn => btn.onclick = async () => {
+        btn.disabled = true;
+        const { error } = await supabaseClient.rpc('nl_admin_unblock_ip', { p_ip: btn.dataset.ip });
+        if (error) { btn.disabled = false; showToast('Não foi possível liberar o IP.'); return; }
+        showToast(`IP ${btn.dataset.ip} liberado.`);
+        renderLoginLogPage();
     });
 }
 
