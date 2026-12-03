@@ -1,20 +1,70 @@
 /* newlife.system — Sistema Operacional de Gestão, Estoque e Vendas (v31 - Full Supabase Real-Time Direct Push & Câmbio) */
 
-// CREDENCIAIS OFICIAIS DO SUPABASE
+// SUPABASE
+// A chave "publishable" é pública por natureza. Sozinha ela não lê nem grava nada:
+// o banco (RLS) só libera dados para quem tem uma sessão criada pela função nl_login,
+// enviada no cabeçalho x-nl-session. Ver supabase/seguranca-admin.sql.
 const SUPABASE_URL = 'https://pgqbukhnfameinfrikjw.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_QyguyGPK_owHafXhuOtKgw_0ZGdmPoB';
+const NL_SESSION_KEY = 'nl_session';
+
+// Remove senhas que versões antigas do painel deixaram salvas neste navegador.
+(function purgeLegacySecrets() {
+    try {
+        const cached = JSON.parse(localStorage.getItem('nl_users') || 'null');
+        if (Array.isArray(cached) && cached.some(u => u && 'password' in u)) {
+            localStorage.setItem('nl_users', JSON.stringify(cached.map(({ password, ...u }) => u)));
+        }
+        const cu = JSON.parse(localStorage.getItem('nl_current_user') || 'null');
+        if (cu && 'password' in cu) {
+            delete cu.password;
+            localStorage.setItem('nl_current_user', JSON.stringify(cu));
+        }
+    } catch (e) { /* cache inválido: ignorado */ }
+})();
+
+function readSession() {
+    try {
+        const s = JSON.parse(localStorage.getItem(NL_SESSION_KEY) || 'null');
+        if (s?.token && new Date(s.expires_at).getTime() > Date.now()) return s;
+    } catch (e) { /* sessão inválida */ }
+    return null;
+}
+
+function saveSession(token, expiresAt) {
+    localStorage.setItem(NL_SESSION_KEY, JSON.stringify({ token, expires_at: expiresAt }));
+}
+
+function clearSession() {
+    localStorage.removeItem(NL_SESSION_KEY);
+    localStorage.removeItem('nl_current_user');
+}
 
 let supabaseClient = null;
 function initializeSupabaseClient() {
     try {
         if (!supabaseClient && window.supabase && typeof window.supabase.createClient === 'function') {
-            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            const session = readSession();
+            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+                auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+                global: { headers: session ? { 'x-nl-session': session.token } : {} }
+            });
         }
     } catch (e) {
         console.error('Erro ao inicializar cliente Supabase:', e);
         supabaseClient = null;
     }
     return supabaseClient;
+}
+
+// Recria o cliente para trocar o cabeçalho de sessão (após login/logout).
+function resetSupabaseClient() {
+    try {
+        if (supabaseClient && window.newlifeRealtimeChannel) supabaseClient.removeChannel(window.newlifeRealtimeChannel);
+    } catch (e) { /* canal já fechado */ }
+    window.newlifeRealtimeChannel = null;
+    supabaseClient = null;
+    return initializeSupabaseClient();
 }
 initializeSupabaseClient();
 
@@ -182,7 +232,8 @@ const cityCoordinates = {
 const brazilStatesList = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 const ibgeCitiesCache = {};
 
-let currentUser = JSON.parse(localStorage.getItem('nl_current_user') || 'null');
+// O usuário salvo só vale se houver sessão; no carregamento ele é confirmado no servidor.
+let currentUser = readSession() ? JSON.parse(localStorage.getItem('nl_current_user') || 'null') : null;
 let activeTab = 'adminHome';
 let sellerActiveTab = 'sales';
 let drawerOpen = false;
@@ -224,9 +275,9 @@ async function pushAllToSupabase({ restoreCatalog = false } = {}) {
 
         if (dbCache.users.length) {
             await supabaseClient.from('system_users').upsert(dbCache.users.map(u => ({
+                // Senhas não são reenviadas aqui: só mudam pelo formulário do usuário.
                 id: u.id,
                 username: u.user,
-                password: u.password,
                 name: u.name,
                 role: u.role,
                 supervisor: u.supervisor,
@@ -432,10 +483,9 @@ async function fetchSupabaseData() {
         ]);
 
         if (uRes.data) {
-            dbCache.users = uRes.data.map(u => ({
+            dbCache.users = uRes.data.map(({ password, ...u }) => ({
                 ...u,
                 user: String(u.username || u.user || '').trim().toLowerCase(),
-                password: String(u.password || '').trim(),
                 avatarUrl: u.avatar_url || u.avatarUrl,
                 warehouseId: u.warehouse_id || u.warehouseId,
                 active: u.active !== false
@@ -694,6 +744,10 @@ function systemCatalog() { return productCatalog().map(x => [x.name, x.brand]); 
 
 // PERSISTÊNCIA EM MEMÓRIA E LOCALSTORAGE
 function write(key, val) {
+    // Senha nunca fica guardada no navegador (ex.: backup antigo restaurado).
+    if (key === 'nl_users' && Array.isArray(val) && val.some(u => u && 'password' in u)) {
+        val = val.map(({ password, ...u }) => u);
+    }
     localStorage.setItem(key, JSON.stringify(val));
     if (key === 'nl_users') dbCache.users = val;
     if (key === 'nl_warehouses') dbCache.warehouses = val;
@@ -1032,6 +1086,17 @@ function getAppRoot() {
     return root;
 }
 
+function normalizeSessionUser(remote) {
+    const { password, ...u } = remote || {};
+    return {
+        ...u,
+        user: String(u.username || u.user || '').trim().toLowerCase(),
+        avatarUrl: u.avatar_url || u.avatarUrl,
+        warehouseId: u.warehouse_id || u.warehouseId,
+        active: u.active !== false
+    };
+}
+
 async function login(user) {
     if (user.active === false) {
         const err = document.getElementById('loginError');
@@ -1042,7 +1107,40 @@ async function login(user) {
     localStorage.setItem('nl_current_user', JSON.stringify(user));
     await fetchSupabaseData();
     setupSupabaseRealtimeSync();
+    startSessionWatch();
     refreshCurrentScreen();
+}
+
+// Confirma no servidor que a sessão salva ainda vale (e pega o cargo atual).
+async function validateStoredSession() {
+    if (!readSession()) { currentUser = null; return false; }
+    const client = initializeSupabaseClient();
+    if (!client) return Boolean(currentUser);
+    try {
+        const { data, error } = await client.rpc('nl_session_me');
+        if (error) throw error;
+        if (!data) { endSession('Sua sessão expirou. Entre novamente.'); return false; }
+        currentUser = normalizeSessionUser(data);
+        localStorage.setItem('nl_current_user', JSON.stringify(currentUser));
+        return true;
+    } catch (error) {
+        // Falha de rede: mantém a tela, o banco continua protegido pelo RLS.
+        console.warn('Não foi possível confirmar a sessão agora:', error);
+        return Boolean(currentUser);
+    }
+}
+
+let sessionWatchTimer = null;
+function startSessionWatch() {
+    if (sessionWatchTimer) return;
+    sessionWatchTimer = setInterval(() => { if (currentUser) validateStoredSession(); }, 5 * 60 * 1000);
+}
+
+function endSession(message) {
+    clearSession();
+    currentUser = null;
+    if (message) sessionStorage.setItem('nl_login_message', message);
+    location.reload();
 }
 
 function setLoginError(message) {
@@ -1075,39 +1173,31 @@ async function authenticateLogin(username, password) {
     const normalizedPassword = String(password || '').trim();
     if (!normalizedUsername || !normalizedPassword) return { error: 'Informe o usuário e a senha.' };
 
-    let users = allUsers();
-    let user = users.find(u => String(u.user || u.username || '').trim().toLowerCase() === normalizedUsername && String(u.password || '').trim() === normalizedPassword);
+    // A senha é conferida só no servidor (função nl_login), que também conta
+    // as tentativas por IP e bloqueia quem erra demais.
+    const client = initializeSupabaseClient();
+    if (!client) return { error: 'Sem conexão com o servidor. Tente novamente.' };
 
-    // If local data is empty or stale, query only the matching user directly.
-    if (!user && supabaseClient) {
-        try {
-            const { data, error } = await supabaseClient
-                .from('system_users')
-                .select('*')
-                .ilike('username', normalizedUsername)
-                .limit(1);
-            if (error) throw error;
-            const remote = data?.[0];
-            if (remote && String(remote.password || '').trim() === normalizedPassword) {
-                user = {
-                    ...remote,
-                    user: String(remote.username || remote.user || '').trim().toLowerCase(),
-                    password: String(remote.password || '').trim(),
-                    avatarUrl: remote.avatar_url || remote.avatarUrl,
-                    warehouseId: remote.warehouse_id || remote.warehouseId,
-                    active: remote.active !== false
-                };
-                dbCache.users = [...users.filter(u => u.id !== user.id), user];
-                localStorage.setItem('nl_users', JSON.stringify(dbCache.users));
-            }
-        } catch (error) {
-            console.error('Erro ao consultar usuário no Supabase:', error);
-        }
+    const { data, error } = await client.rpc('nl_login', { p_username: normalizedUsername, p_password: normalizedPassword });
+    if (error) {
+        console.error('Erro no login:', error);
+        return { error: 'Não foi possível realizar o login. Tente novamente.' };
     }
 
-    if (!user) return { error: 'Usuário ou senha inválidos.' };
-    if (user.active === false) return { error: 'Esta conta foi desativada pelo Administrador.' };
-    return { user };
+    if (!data?.ok) {
+        if (data?.error === 'ip_blocked') {
+            const until = data.blocked_until ? new Date(data.blocked_until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+            return { error: `Muitas tentativas erradas. Acesso bloqueado para esta conexão${until ? ` até ${until}` : ''}.` };
+        }
+        if (data?.error === 'inactive') return { error: 'Esta conta foi desativada pelo Administrador.' };
+        if (data?.error === 'missing') return { error: 'Informe o usuário e a senha.' };
+        const left = Number(data?.attempts_left);
+        return { error: left > 0 && left <= 3 ? `Usuário ou senha inválidos. Restam ${left} tentativa(s) antes do bloqueio.` : 'Usuário ou senha inválidos.' };
+    }
+
+    saveSession(data.token, data.expires_at);
+    resetSupabaseClient();
+    return { user: normalizeSessionUser(data.user) };
 }
 
 function setupLoginEvents() {
@@ -1142,10 +1232,13 @@ function setupLoginEvents() {
     }, true);
 }
 
-function logout() {
-    currentUser = null;
-    localStorage.removeItem('nl_current_user');
-    location.reload();
+async function logout() {
+    try {
+        if (supabaseClient && readSession()) await supabaseClient.rpc('nl_logout');
+    } catch (error) {
+        console.warn('Sessão encerrada só neste navegador:', error);
+    }
+    endSession();
 }
 
 function refreshCurrentScreen() {
@@ -1539,10 +1632,18 @@ function emergencyWipeModal() {
     `);
 
     m.querySelector('.cancel-reset-btn').onclick = () => m.remove();
-    m.querySelector('#resetConfirmForm').onsubmit = e => {
+    m.querySelector('#resetConfirmForm').onsubmit = async e => {
         e.preventDefault();
         const pwd = m.querySelector('#resetAdminPassword').value;
-        if (pwd === currentUser.password || pwd === 'iksystem2026@') {
+        let passwordOk = false;
+        try {
+            const { data, error } = await supabaseClient.rpc('nl_verify_password', { p_password: pwd });
+            if (error) throw error;
+            passwordOk = data === true;
+        } catch (error) {
+            console.error('Erro ao confirmar a senha:', error);
+        }
+        if (passwordOk) {
             confirmActionModal({
                 title: '⚠️ ZERAR SISTEMA COMPLETO',
                 warningText: 'Você está prestes a apagar todos os dados. Não haverá como desfazer esta operação.',
@@ -1891,7 +1992,7 @@ function supervisorModal(existing = null) {
 
             <label>Nome do Supervisor<input name="name" class="control" value="${esc(existing?.name)}" required></label>
             <label>Login<input name="user" class="control" value="${esc(existing?.user)}" ${existing ? 'readonly' : ''} required placeholder="ex: carlos"></label>
-            <label>Senha<input name="password" class="control" value="${esc(existing?.password || '')}" required placeholder="ex: carlossystem2026@"></label>
+            <label>Senha${existing ? ' <small>(deixe em branco para manter a atual)</small>' : ''}<input name="password" type="password" class="control" autocomplete="new-password" minlength="10" ${existing ? '' : 'required'} placeholder="mínimo 10 caracteres"></label>
             
             <label>Status da Conta
                 <select name="active" class="control" required>
@@ -1954,7 +2055,7 @@ function supervisorModal(existing = null) {
                 let sup = existing || { id: uid(), role: 'SUPERVISOR', supervisor: 'ik' };
                 sup.name = f.get('name');
                 sup.user = String(f.get('user')).trim().toLowerCase();
-                sup.password = f.get('password');
+                const newPassword = String(f.get('password') || '').trim();
                 sup.active = f.get('active') === 'true';
                 sup.avatarUrl = f.get('avatarUrl');
                 sup.uf = f.get('uf');
@@ -1965,10 +2066,10 @@ function supervisorModal(existing = null) {
                 write('nl_users', users);
 
                 if (supabaseClient) {
-                    await supabaseClient.from('system_users').upsert({
+                    const { error: saveError } = await supabaseClient.from('system_users').upsert({
                         id: sup.id,
                         username: sup.user,
-                        password: sup.password,
+                        ...(newPassword ? { password: newPassword } : {}),
                         name: sup.name,
                         role: sup.role,
                         supervisor: sup.supervisor,
@@ -1978,6 +2079,12 @@ function supervisorModal(existing = null) {
                         active: sup.active,
                         avatar_url: sup.avatarUrl
                     });
+                    if (saveError) {
+                        console.error('Erro ao salvar supervisor:', saveError);
+                        showToast(saveError.message?.includes('10 caracteres') ? 'A senha precisa ter pelo menos 10 caracteres.' : 'Não foi possível salvar: sem permissão ou sessão expirada.');
+                        await fetchSupabaseData();
+                        return;
+                    }
                 }
 
                 m.remove();
@@ -2121,7 +2228,7 @@ function sellerModal(existing = null) {
 
             <label>Nome Completo<input name="name" class="control" value="${esc(existing?.name)}" required></label>
             <label>Login<input name="user" class="control" value="${esc(existing?.user)}" ${existing ? 'readonly' : ''} required placeholder="ex: joaovendedor"></label>
-            <label>Senha<input name="password" class="control" value="${esc(existing?.password || '')}" required placeholder="ex: joaosystem2026@"></label>
+            <label>Senha${existing ? ' <small>(deixe em branco para manter a atual)</small>' : ''}<input name="password" type="password" class="control" autocomplete="new-password" minlength="10" ${existing ? '' : 'required'} placeholder="mínimo 10 caracteres"></label>
             
             <label>Status da Conta
                 <select name="active" class="control" required>
@@ -2194,7 +2301,7 @@ function sellerModal(existing = null) {
                 let seller = existing || { id: uid(), role: 'SELLER' };
                 seller.name = f.get('name');
                 seller.user = String(f.get('user')).trim().toLowerCase();
-                seller.password = f.get('password');
+                const newPassword = String(f.get('password') || '').trim();
                 seller.active = f.get('active') === 'true';
                 seller.avatarUrl = f.get('avatarUrl');
                 seller.supervisor = isAdm ? f.get('supervisor') : currentUser.user;
@@ -2206,10 +2313,10 @@ function sellerModal(existing = null) {
                 write('nl_users', users);
 
                 if (supabaseClient) {
-                    await supabaseClient.from('system_users').upsert({
+                    const { error: saveError } = await supabaseClient.from('system_users').upsert({
                         id: seller.id,
                         username: seller.user,
-                        password: seller.password,
+                        ...(newPassword ? { password: newPassword } : {}),
                         name: seller.name,
                         role: seller.role,
                         supervisor: seller.supervisor,
@@ -2219,6 +2326,12 @@ function sellerModal(existing = null) {
                         active: seller.active,
                         avatar_url: seller.avatarUrl
                     });
+                    if (saveError) {
+                        console.error('Erro ao salvar vendedor:', saveError);
+                        showToast(saveError.message?.includes('10 caracteres') ? 'A senha precisa ter pelo menos 10 caracteres.' : 'Não foi possível salvar: sem permissão ou sessão expirada.');
+                        await fetchSupabaseData();
+                        return;
+                    }
                     if (!existing) {
                         try { await createInitialSheetForSeller(seller.id); } catch (sheetError) { console.error('Vendedor salvo, mas a planilha inicial não foi criada:', sheetError); }
                     }
@@ -4628,80 +4741,56 @@ function renderWgIkChatPage() {
     markWgIkMessagesRead().catch(error => console.warn('Não foi possível marcar mensagens como lidas:', error));
 }
 
+// Sincronização ao vivo: o banco avisa por Broadcast só QUAL tabela mudou (sem dados);
+// o painel busca os dados de novo pela API, que exige sessão. Se o Realtime não
+// conectar, o painel cai para atualização periódica a cada 30 s.
+let realtimeSyncTimer = null;
+let realtimePollTimer = null;
+let realtimeConnected = false;
+const realtimeChangedTables = new Set();
+
+async function runRealtimeRefresh() {
+    const tables = new Set(realtimeChangedTables);
+    realtimeChangedTables.clear();
+    const shipmentsBefore = (tables.has('wg_ik_shipments') || tables.has('*')) ? wgIkShipments().map(x => ({ ...x })) : null;
+    await fetchSupabaseData();
+    if (shipmentsBefore && isIKAccount()) {
+        const changed = wgIkShipments().find(n => {
+            const before = shipmentsBefore.find(x => x.id === n.id);
+            return before && Number(before.unit_cost_brl ?? before.unitCostBRL) !== Number(n.unit_cost_brl ?? n.unitCostBRL);
+        });
+        if (changed) showToast(`WG atualizou o valor de ${changed.product_name || changed.productName || 'um produto'}. O novo valor já está ativo.`);
+    }
+    if (tables.has('wg_ik_messages') && canUseWgIkChat() && activeTab === 'wgIkChat') renderWgIkChatPage();
+    else if (tables.has('wg_notes') && canUseWgNotes() && activeTab === 'wgNotes') renderWgNotesPage();
+    else refreshCurrentScreen();
+}
+
+function scheduleRealtimeRefresh(table) {
+    if (!currentUser) return;
+    realtimeChangedTables.add(table || '*');
+    clearTimeout(realtimeSyncTimer);
+    realtimeSyncTimer = setTimeout(() => {
+        runRealtimeRefresh().catch(error => console.warn('Falha ao sincronizar:', error));
+    }, 700);
+}
+
 function setupSupabaseRealtimeSync() {
-    if (!supabaseClient || window.newlifeRealtimeChannel) return;
+    if (!supabaseClient || !currentUser || window.newlifeRealtimeChannel) return;
     window.newlifeRealtimeChannel = supabaseClient
-        .channel('newlife-stock-sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'wg_ik_messages' }, async () => {
-            await fetchSupabaseData();
-            if (canUseWgIkChat() && activeTab === 'wgIkChat') renderWgIkChatPage();
-            else refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'product_catalog' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'system_users' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'motoboys' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'warehouse_inventory' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'transfers' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_products' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'sales' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'wg_ik_shipments' }, async (payload) => {
-            const before=wgIkShipments().find(x=>x.id===payload?.new?.id);
-            const changed=before&&payload?.new&&Number(before.unit_cost_brl??before.unitCostBRL)!==Number(payload.new.unit_cost_brl);
-            await fetchSupabaseData();
-            if(isIKAccount()&&changed) showToast(`WG atualizou o valor de ${payload.new.product_name||'um produto'}. O novo valor já está ativo.`);
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'ik_seller_allocations' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_payment_sheet_lines' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_balance_payments' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'wg_notes' }, async () => {
-            await fetchSupabaseData();
-            if (canUseWgNotes() && activeTab === 'wgNotes') renderWgNotesPage();
-            else refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_payment_sheets' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_payment_ledger' }, async () => {
-            await fetchSupabaseData();
-            refreshCurrentScreen();
-        })
-        .subscribe(status => console.log('Sincronização de estoque:', status));
+        .channel('nl-sync')
+        .on('broadcast', { event: 'changed' }, msg => scheduleRealtimeRefresh(msg?.payload?.table))
+        .subscribe(status => {
+            realtimeConnected = status === 'SUBSCRIBED';
+            console.log('Sincronização ao vivo:', status);
+        });
+    if (!realtimePollTimer) {
+        realtimePollTimer = setInterval(() => {
+            if (!currentUser || realtimeConnected || document.hidden) return;
+            if (document.querySelector('.modal.open') || document.activeElement?.matches?.('input, textarea, select')) return;
+            scheduleRealtimeRefresh('*');
+        }, 30000);
+    }
 }
 
 async function applyIkSellerDebit(sellerId, currency, entered, notes='') {
@@ -5137,9 +5226,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Conecta o formulário existente na página ao fluxo de autenticação.
     setupLoginEvents();
 
-    if (supabaseClient) {
+    const loginMessage = sessionStorage.getItem('nl_login_message');
+    if (loginMessage) {
+        sessionStorage.removeItem('nl_login_message');
+        setLoginError(loginMessage);
+    }
+
+    // Sem sessão válida nada é buscado: o banco não entrega dados antes do login.
+    if (await validateStoredSession()) {
         await fetchSupabaseData();
         setupSupabaseRealtimeSync();
+        startSessionWatch();
     }
 
     const passwordInput = document.getElementById('loginPassword');
