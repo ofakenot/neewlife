@@ -376,7 +376,7 @@ declare
     'warehouse_inventory', 'transfers', 'wg_ik_shipments', 'ik_seller_allocations',
     'seller_payment_ledger', 'seller_payment_sheets', 'seller_payment_sheet_lines',
     'product_catalog', 'wg_ik_messages', 'seller_balance_payments', 'wg_notes',
-    'wg_private_product_values', 'wg_note_products'
+    'wg_private_product_values', 'wg_note_products', 'wg_ik_price_alerts'
   ];
 begin
   foreach t in array tables loop
@@ -434,6 +434,14 @@ create policy nl_users_delete on public.system_users for delete to anon, authent
     (select nl_private.session_is_admin())
     or ((select nl_private.session_role()) = 'SUPERVISOR' and role = 'SELLER')
   );
+
+-- Exportação completa do banco não fica aberta para a chave pública.
+do $$
+begin
+  if to_regprocedure('public.exportar_tudo_para_json()') is not null then
+    revoke execute on function public.exportar_tudo_para_json() from public, anon;
+  end if;
+end $$;
 
 -- Nenhuma função privada fica executável por fora, exceto as usadas nas políticas.
 revoke all on all functions in schema nl_private from public, anon, authenticated;
