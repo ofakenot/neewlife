@@ -1372,7 +1372,7 @@ async function authenticateLogin(username, password) {
     if (!client) return { error: 'Sem conexão com o servidor. Tente novamente.' };
 
     const device = await collectDeviceInfo();
-    const { data, error } = await client.rpc('nl_login', {
+    let { data, error } = await client.rpc('nl_login', {
         p_username: normalizedUsername,
         p_password: normalizedPassword,
         p_device: device,
@@ -1381,6 +1381,10 @@ async function authenticateLogin(username, password) {
         p_accuracy: loginGeo.accuracy,
         p_terms: NL_TERMS_VERSION
     });
+    if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))) {
+        // Banco ainda sem o script de registro (seguranca-admin-2): usa o login anterior.
+        ({ data, error } = await client.rpc('nl_login', { p_username: normalizedUsername, p_password: normalizedPassword }));
+    }
     if (error) {
         console.error('Erro no login:', error);
         return { error: 'Não foi possível realizar o login. Tente novamente.' };
