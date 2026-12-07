@@ -1081,6 +1081,30 @@
         .ab-item-title { font-size: 1.05rem; font-weight: 800; letter-spacing: -0.02em; color: var(--dark); margin: 0 0 8px; text-wrap: balance; }
         .ab-item-text { font-size: 0.92rem; line-height: 1.6; color: #515154; margin: 0; }
 
+        /* página inicial: atalhos, selos de confiança, serviços e passos */
+        .hh-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 0; }
+        .hh-pills a { padding: 8px 16px; border-radius: 999px; font-size: 0.86rem; font-weight: 700; color: var(--dark); text-decoration: none; background: rgba(255,255,255,0.7); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 4px 14px rgba(30,40,90,0.06); transition: background 0.2s ease, color 0.2s ease; }
+        .hh-pills a:hover { background: var(--primary); color: #fff; }
+        .hh-pills a:focus-visible, .hh-card:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(0,113,227,0.35); }
+        .hh-trust { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin: 22px 0 0; padding: 0; max-width: 520px; }
+        .hh-trust li { display: flex; align-items: center; gap: 10px; font-size: 0.86rem; font-weight: 600; color: #424245; }
+        .hh-trust i { color: var(--accent-green); width: 18px; text-align: center; }
+        .hh-eyebrow { display: flex; justify-content: center; }
+        .hh-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 1160px; margin: 0 auto; }
+        .hh-card { display: flex; flex-direction: column; gap: 14px; padding: 28px 26px; border-radius: 22px; text-decoration: none; background: rgba(255,255,255,0.78); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 10px 30px rgba(30,40,90,0.06); transition: transform 0.4s var(--transition-smooth), box-shadow 0.4s var(--transition-smooth); }
+        .hh-card:hover { transform: translateY(-4px); box-shadow: 0 18px 40px rgba(30,40,90,0.11); }
+        .hh-card .ab-item-title { margin: 0; }
+        .hh-card .ab-item-text { flex: 1; }
+        .hh-card-go { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 700; color: var(--primary); }
+        .hh-card-go i { transition: transform 0.3s ease; }
+        .hh-card:hover .hh-card-go i { transform: translateX(3px); }
+        .hh-steps-title { margin: 64px 0 22px; text-align: center; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.025em; color: var(--dark); }
+        .hh-steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 1160px; margin: 0 auto; padding: 0; }
+        .hh-step { display: flex; gap: 16px; align-items: flex-start; padding: 24px; border-radius: 20px; background: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.9); }
+        .hh-step-n { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--primary); color: #fff; font-weight: 800; }
+        .hh-step .ab-item-title { margin: 0 0 6px; }
+        @media (max-width: 900px) { .hh-grid { grid-template-columns: 1fr 1fr; } .hh-steps { grid-template-columns: 1fr; } }
+        @media (max-width: 560px) { .hh-grid { grid-template-columns: 1fr; } .hh-trust { grid-template-columns: 1fr; } .hh-pills { gap: 6px; } }
         .ab-actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 28px; margin-top: auto; }
         .ab-btn {
             display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
@@ -2470,6 +2494,20 @@
                         </div>
                         <div id="hero-batch-result" class="hero-batch-result" aria-live="polite"></div>
                     </div>
+
+                    <nav class="hh-pills" aria-label="Atalhos para os serviços" data-i18n-aria="hh_pills_aria">
+                        <a href="#produtos" data-i18n="hh_pill1">Produtos</a>
+                        <a href="#laudos" data-i18n="hh_pill2">Laudos</a>
+                        <a href="#plano" data-i18n="hh_pill3">Protocolo</a>
+                        <a href="#calculadora" data-i18n="hh_pill4">Calculadora</a>
+                        <a href="#artigos" data-i18n="hh_pill5">Artigos</a>
+                    </nav>
+                    <ul class="hh-trust">
+                        <li><i class="fas fa-file-circle-check" aria-hidden="true"></i> <span data-i18n="hh_t1">Laudo de cada lote</span></li>
+                        <li><i class="fas fa-shield-halved" aria-hidden="true"></i> <span data-i18n="hh_t2">Pureza ≥ 99% (HPLC &amp; MS)</span></li>
+                        <li><i class="fas fa-qrcode" aria-hidden="true"></i> <span data-i18n="hh_t3">Código rastreável no frasco</span></li>
+                        <li><i class="fas fa-plane" aria-hidden="true"></i> <span data-i18n="hh_t4">Envio internacional</span></li>
+                    </ul>
                 </div>
 
                 <div class="hero-product-col">
@@ -2491,6 +2529,59 @@
             </div>
         </div>
     </header>
+
+    <!-- SERVIÇOS (página inicial) -->
+    <section id="servicos" class="section-padding reveal active">
+        <div class="container">
+            <span class="ab-eyebrow hh-eyebrow"><i class="fas fa-flask" aria-hidden="true"></i> <span data-i18n="hh_sv_eyebrow">Tudo em um só lugar</span></span>
+            <h2 class="section-title" data-i18n="hh_sv_title">Nossos serviços</h2>
+            <p class="section-subtitle-center" data-i18n="hh_sv_sub">Do catálogo ao laudo, passando pela verificação do frasco: tudo o que a New Life Labs oferece, a um clique.</p>
+            <div class="hh-grid">
+                <a class="hh-card" href="#produtos">
+                    <span class="ab-icon" aria-hidden="true"><i class="fas fa-vial"></i></span>
+                    <h3 class="ab-item-title" data-i18n="hh_sv1_t">Produtos</h3>
+                    <p class="ab-item-text" data-i18n="hh_sv1_x">Catálogo de peptídeos de pesquisa com pureza medida e laudo de cada lote.</p>
+                    <span class="hh-card-go"><span data-i18n="hh_sv1_c">Ver produtos</span> <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </a>
+                <a class="hh-card" href="#laudos">
+                    <span class="ab-icon" aria-hidden="true"><i class="fas fa-file-lines"></i></span>
+                    <h3 class="ab-item-title" data-i18n="hh_sv2_t">Laudos analíticos</h3>
+                    <p class="ab-item-text" data-i18n="hh_sv2_x">Consulte e baixe em PDF os laudos HPLC e de espectrometria de massa.</p>
+                    <span class="hh-card-go"><span data-i18n="hh_sv2_c">Ver laudos</span> <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </a>
+                <a class="hh-card" href="#verificar" data-verify>
+                    <span class="ab-icon" aria-hidden="true"><i class="fas fa-shield-halved"></i></span>
+                    <h3 class="ab-item-title" data-i18n="hh_sv3_t">Verificar produto</h3>
+                    <p class="ab-item-text" data-i18n="hh_sv3_x">Digite o código de lote do frasco e confira a autenticidade na hora.</p>
+                    <span class="hh-card-go"><span data-i18n="hh_sv3_c">Verificar agora</span> <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </a>
+                <a class="hh-card" href="#plano">
+                    <span class="ab-icon" aria-hidden="true"><i class="fas fa-clipboard-list"></i></span>
+                    <h3 class="ab-item-title" data-i18n="hh_sv4_t">Protocolo New Life</h3>
+                    <p class="ab-item-text" data-i18n="hh_sv4_x">Avaliação guiada de 9 etapas: metabolismo, macros e cardápio, com planilha em PDF.</p>
+                    <span class="hh-card-go"><span data-i18n="hh_sv4_c">Fazer a avaliação</span> <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </a>
+                <a class="hh-card" href="#calculadora">
+                    <span class="ab-icon" aria-hidden="true"><i class="fas fa-syringe"></i></span>
+                    <h3 class="ab-item-title" data-i18n="hh_sv5_t">Calculadora de peptídeos</h3>
+                    <p class="ab-item-text" data-i18n="hh_sv5_x">Calcule a diluição e as unidades na seringa para o seu frasco.</p>
+                    <span class="hh-card-go"><span data-i18n="hh_sv5_c">Abrir calculadora</span> <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </a>
+                <a class="hh-card" href="#artigos">
+                    <span class="ab-icon" aria-hidden="true"><i class="fas fa-newspaper"></i></span>
+                    <h3 class="ab-item-title" data-i18n="hh_sv6_t">Artigos e pesquisas</h3>
+                    <p class="ab-item-text" data-i18n="hh_sv6_x">Revisões científicas e histórias da pesquisa em peptídeos, lado a lado com os produtos.</p>
+                    <span class="hh-card-go"><span data-i18n="hh_sv6_c">Ler artigos</span> <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </a>
+            </div>
+            <h3 class="hh-steps-title" data-i18n="hh_st_title">Como funciona</h3>
+            <ol class="hh-steps">
+                <li class="hh-step"><span class="hh-step-n" aria-hidden="true">1</span><div><h3 class="ab-item-title" data-i18n="hh_st1_t">Escolha o composto</h3><p class="ab-item-text" data-i18n="hh_st1_x">Veja o catálogo e abra a página de cada peptídeo.</p></div></li>
+                <li class="hh-step"><span class="hh-step-n" aria-hidden="true">2</span><div><h3 class="ab-item-title" data-i18n="hh_st2_t">Confira o lote</h3><p class="ab-item-text" data-i18n="hh_st2_x">Use o código do frasco para verificar a origem do produto.</p></div></li>
+                <li class="hh-step"><span class="hh-step-n" aria-hidden="true">3</span><div><h3 class="ab-item-title" data-i18n="hh_st3_t">Baixe o laudo</h3><p class="ab-item-text" data-i18n="hh_st3_x">Receba o laudo analítico do seu lote em PDF.</p></div></li>
+            </ol>
+        </div>
+    </section>
 
     <!-- QUIZ: PLANO PERSONALIZADO -->
     <section id="plano" class="section-padding reveal active">
@@ -3424,6 +3515,7 @@ const productsQA = [
             pt: {
                 hero_word: 'New Life Labs',
                 nav_inicio: 'Início', nav_produtos: 'Produtos', nav_artigos: 'Artigos', nav_laudo: 'Laudo', nav_sobre: 'Sobre', nav_contato: 'Contato', nav_btn_demo: 'Contato',
+                hh_pills_aria: 'Atalhos para os serviços', hh_pill1: 'Produtos', hh_pill2: 'Laudos', hh_pill3: 'Protocolo', hh_pill4: 'Calculadora', hh_pill5: 'Artigos', hh_t1: 'Laudo de cada lote', hh_t2: 'Pureza ≥ 99% (HPLC & MS)', hh_t3: 'Código rastreável no frasco', hh_t4: 'Envio internacional', hh_sv_eyebrow: 'Tudo em um só lugar', hh_sv_title: 'Nossos serviços', hh_sv_sub: 'Do catálogo ao laudo, passando pela verificação do frasco: tudo o que a New Life Labs oferece, a um clique.', hh_sv1_t: 'Produtos', hh_sv1_x: 'Catálogo de peptídeos de pesquisa com pureza medida e laudo de cada lote.', hh_sv1_c: 'Ver produtos', hh_sv2_t: 'Laudos analíticos', hh_sv2_x: 'Consulte e baixe em PDF os laudos HPLC e de espectrometria de massa.', hh_sv2_c: 'Ver laudos', hh_sv3_t: 'Verificar produto', hh_sv3_x: 'Digite o código de lote do frasco e confira a autenticidade na hora.', hh_sv3_c: 'Verificar agora', hh_sv4_t: 'Protocolo New Life', hh_sv4_x: 'Avaliação guiada de 9 etapas: metabolismo, macros e cardápio, com planilha em PDF.', hh_sv4_c: 'Fazer a avaliação', hh_sv5_t: 'Calculadora de peptídeos', hh_sv5_x: 'Calcule a diluição e as unidades na seringa para o seu frasco.', hh_sv5_c: 'Abrir calculadora', hh_sv6_t: 'Artigos e pesquisas', hh_sv6_x: 'Revisões científicas e histórias da pesquisa em peptídeos, lado a lado com os produtos.', hh_sv6_c: 'Ler artigos', hh_st_title: 'Como funciona', hh_st1_t: 'Escolha o composto', hh_st1_x: 'Veja o catálogo e abra a página de cada peptídeo.', hh_st2_t: 'Confira o lote', hh_st2_x: 'Use o código do frasco para verificar a origem do produto.', hh_st3_t: 'Baixe o laudo', hh_st3_x: 'Receba o laudo analítico do seu lote em PDF.', 
                 hero_badge: 'PEPTÍDEOS & BIOTECNOLOGIA',
                 hero_subtitle: 'Desenvolvimento de alta performance com pureza rigorosamente certificada por ensaios HPLC, máxima estabilidade molecular e logística internacional acelerada.',
                 cta_whatsapp: 'Falar no WhatsApp', section_products: 'Nossos Produtos',
@@ -3463,6 +3555,7 @@ const productsQA = [
             en: {
                 hero_word: 'New Life Labs',
                 nav_inicio: 'Home', nav_produtos: 'Products', nav_artigos: 'Articles', nav_laudo: 'Reports', nav_sobre: 'About', nav_contato: 'Contact', nav_btn_demo: 'Contact',
+                hh_pills_aria: 'Shortcuts to our services', hh_pill1: 'Products', hh_pill2: 'Lab reports', hh_pill3: 'Protocol', hh_pill4: 'Calculator', hh_pill5: 'Articles', hh_t1: 'Report for every batch', hh_t2: 'Purity ≥ 99% (HPLC & MS)', hh_t3: 'Traceable code on every vial', hh_t4: 'International shipping', hh_sv_eyebrow: 'Everything in one place', hh_sv_title: 'Our services', hh_sv_sub: 'From the catalog to the lab report, including vial verification: everything New Life Labs offers, one click away.', hh_sv1_t: 'Products', hh_sv1_x: 'Research peptide catalog with measured purity and a lab report for every batch.', hh_sv1_c: 'See products', hh_sv2_t: 'Lab reports', hh_sv2_x: 'Browse and download the HPLC and mass spectrometry reports as PDF.', hh_sv2_c: 'See reports', hh_sv3_t: 'Verify your product', hh_sv3_x: 'Enter the batch code from your vial and check authenticity instantly.', hh_sv3_c: 'Verify now', hh_sv4_t: 'New Life Protocol', hh_sv4_x: 'A guided 9-step assessment: metabolism, macros and menu, with a PDF sheet.', hh_sv4_c: 'Start assessment', hh_sv5_t: 'Peptide calculator', hh_sv5_x: 'Work out dilution and syringe units for your vial.', hh_sv5_c: 'Open calculator', hh_sv6_t: 'Articles and research', hh_sv6_x: 'Scientific reviews and research stories, right next to the products.', hh_sv6_c: 'Read articles', hh_st_title: 'How it works', hh_st1_t: 'Choose the compound', hh_st1_x: 'Browse the catalog and open each peptide\'s page.', hh_st2_t: 'Check the batch', hh_st2_x: 'Use the code on the vial to verify where the product comes from.', hh_st3_t: 'Download the report', hh_st3_x: 'Get your batch\'s analytical report as a PDF.', 
                 hero_badge: 'PEPTIDES & BIOTECHNOLOGY',
                 hero_subtitle: 'High-performance development with rigorously certified HPLC purity, maximum molecular stability, and accelerated international logistics.',
                 cta_whatsapp: 'Chat on WhatsApp', section_products: 'Our Products',
@@ -3502,6 +3595,7 @@ const productsQA = [
             es: {
                 hero_word: 'New Life Labs',
                 nav_inicio: 'Inicio', nav_produtos: 'Productos', nav_artigos: 'Artículos', nav_laudo: 'Reportes', nav_sobre: 'Acerca de', nav_contato: 'Contacto', nav_btn_demo: 'Contacto',
+                hh_pills_aria: 'Atajos a los servicios', hh_pill1: 'Productos', hh_pill2: 'Informes', hh_pill3: 'Protocolo', hh_pill4: 'Calculadora', hh_pill5: 'Artículos', hh_t1: 'Informe de cada lote', hh_t2: 'Pureza ≥ 99% (HPLC & MS)', hh_t3: 'Código trazable en cada frasco', hh_t4: 'Envío internacional', hh_sv_eyebrow: 'Todo en un solo lugar', hh_sv_title: 'Nuestros servicios', hh_sv_sub: 'Del catálogo al informe, pasando por la verificación del frasco: todo lo que ofrece New Life Labs, a un clic.', hh_sv1_t: 'Productos', hh_sv1_x: 'Catálogo de péptidos de investigación con pureza medida e informe de cada lote.', hh_sv1_c: 'Ver productos', hh_sv2_t: 'Informes analíticos', hh_sv2_x: 'Consulta y descarga en PDF los informes de HPLC y espectrometría de masas.', hh_sv2_c: 'Ver informes', hh_sv3_t: 'Verificar producto', hh_sv3_x: 'Escribe el código de lote del frasco y comprueba la autenticidad al instante.', hh_sv3_c: 'Verificar ahora', hh_sv4_t: 'Protocolo New Life', hh_sv4_x: 'Evaluación guiada de 9 etapas: metabolismo, macros y menú, con planilla en PDF.', hh_sv4_c: 'Hacer la evaluación', hh_sv5_t: 'Calculadora de péptidos', hh_sv5_x: 'Calcula la dilución y las unidades en la jeringa para tu frasco.', hh_sv5_c: 'Abrir calculadora', hh_sv6_t: 'Artículos e investigaciones', hh_sv6_x: 'Revisiones científicas e historias de la investigación en péptidos, junto a los productos.', hh_sv6_c: 'Leer artículos', hh_st_title: 'Cómo funciona', hh_st1_t: 'Elige el compuesto', hh_st1_x: 'Mira el catálogo y abre la página de cada péptido.', hh_st2_t: 'Comprueba el lote', hh_st2_x: 'Usa el código del frasco para verificar el origen del producto.', hh_st3_t: 'Descarga el informe', hh_st3_x: 'Recibe el informe analítico de tu lote en PDF.', 
                 hero_badge: 'PÉPTIDOS Y BIOTECNOLOGÍA',
                 hero_subtitle: 'Desarrollo de alto rendimiento con pureza rigurosamente certificada por HPLC, máxima estabilidad molecular y logística internacional.',
                 cta_whatsapp: 'Chatear en WhatsApp', section_products: 'Nuestros Productos',
