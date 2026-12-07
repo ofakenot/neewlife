@@ -1798,6 +1798,17 @@
         .qf-field input { border: 0; outline: 0; background: none; font: inherit; font-size: 1.6rem; font-weight: 800; color: var(--dark); width: 100%; min-width: 0; letter-spacing: -0.02em; }
         .qf-field > input { border: 2px solid var(--gray-200); border-radius: 16px; background: #fff; padding: 12px 14px; font-size: 1.05rem; font-weight: 600; }
         .qf-field em { font-style: normal; color: var(--gray-600); font-size: 0.85rem; }
+        .qf-trust { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 18px 0 0; font-size: 0.78rem; color: var(--gray-600); text-align: center; }
+        .qf-trust i { color: #2d965d; }
+        .qf-pv { text-align: center; }
+        .qf-pv .qz-eyebrow { margin-bottom: 8px; }
+        .qf-pv .qf-q { margin-bottom: 20px; }
+        .qf-pv-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 0 18px; text-align: left; }
+        .qf-pv-cards .qf-card { grid-column: auto; }
+        .qf-pv-bmr { display: flex; flex-direction: column; justify-content: center; }
+        .qf-pv-bmr b { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.02em; color: var(--dark); margin-top: 6px; }
+        .qf-pv-bmr span { font-size: 0.85rem; color: var(--gray-600); }
+        @media (max-width: 640px) { .qf-pv-cards { grid-template-columns: 1fr; } }
         .qf-cta { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 22px; padding: 17px; border: 0; border-radius: 16px; background: linear-gradient(90deg, #0071e3, #0a84ff); color: #fff; font: inherit; font-weight: 700; font-size: 1.05rem; cursor: pointer; box-shadow: 0 12px 26px rgba(0,113,227,0.3); animation: qfPulse 2.4s ease-in-out infinite; }
         @keyframes qfPulse { 0%, 100% { box-shadow: 0 12px 26px rgba(0,113,227,0.3); } 50% { box-shadow: 0 12px 34px rgba(0,113,227,0.5); } }
         .qf-insight-img { aspect-ratio: 16 / 9; border-radius: 22px; overflow: hidden; margin-bottom: 22px; background: linear-gradient(135deg, #e3eefc, #e6f4ec); }
@@ -1850,6 +1861,7 @@
         .qz-gauge-bar span { position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid var(--dark); transform: translate(-50%, -50%); box-shadow: 0 2px 8px rgba(0,0,0,0.2); animation: qfSlide 1s cubic-bezier(.2,.8,.2,1) both; }
         @keyframes qfSlide { from { left: 0; } }
         .qz-gauge-lbl { display: grid; grid-template-columns: 14fr 26fr 20fr 40fr; font-size: 0.68rem; color: var(--gray-600); }
+        .qz-gauge-lbl small { white-space: nowrap; } .qz-gauge-lbl small:last-child { text-align: right; }
         .qf-burn { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--gray-200); }
         .qf-burn > small { display: block; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--gray-600); margin-bottom: 8px; }
         .qf-burn-row { display: grid; grid-template-columns: 80px 1fr 52px; gap: 10px; align-items: center; font-size: 0.82rem; margin-bottom: 6px; }
@@ -4894,7 +4906,7 @@ const productsQA = [
         };
         const qzFile = (f, w) => f.startsWith('images/') ? f : f.startsWith('u:') ? `https://images.unsplash.com/${f.slice(2)}?auto=format&fit=crop&w=${w}&q=75` : 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(f.replace(/ /g, '_')) + '?width=' + w;
         const qzPic = (k, w) => qzFile(QZ_PICS[k], w);
-        const QZ_SCREENS = ['intro', 'goal', 'problem', 'insight', 'sex', 'body', 'activity', 'sleep', 'water', 'meals', 'loading', 'result'];
+        const QZ_SCREENS = ['intro', 'goal', 'problem', 'insight', 'sex', 'body', 'preview', 'activity', 'sleep', 'water', 'meals', 'loading', 'result'];
         const QZ_UI = {
             pt: {
                 of: (a, b) => `${a} de ${b}`, cont: 'Continuar',
@@ -4908,6 +4920,7 @@ const productsQA = [
                 insPts: ['Calorias calculadas para o seu metabolismo', 'Alimentos que atacam o seu desafio', 'Uma planilha pronta para seguir'],
                 load: 'Analisando suas respostas…', loadItems: ['Calculando seu metabolismo', 'Ajustando proteínas e macros', 'Escolhendo alimentos para o seu objetivo', 'Montando seu protocolo'],
                 ready: 'Seu Protocolo New Life está pronto', hello: (n) => n ? `${n}, este é o seu Protocolo New Life` : 'Este é o seu Protocolo New Life',
+                pvEye: 'Primeiro resultado', pvT: 'Seu metabolismo já tem um ponto de partida', pvBmr: 'Metabolismo basal estimado', pvUnit: 'kcal/dia em repouso', pvNote: 'Faltam só 4 perguntas rápidas sobre rotina para fechar calorias, macros e cardápio.', trust: 'Dados só no seu navegador · sem cadastro · sem compromisso',
                 bmiT: 'Seu IMC', bmiL: ['Abaixo', 'Saudável', 'Sobrepeso', 'Obesidade'],
                 macroT: 'Divisão dos macros', projT: 'Projeção de peso', projSub: 'Estimativa em 12 semanas seguindo o protocolo', weeks: 'semanas', today: 'Hoje',
                 mealT: 'Calorias por refeição', habT: 'Seus hábitos', ok: 'Em dia', att: 'Atenção',
@@ -4929,6 +4942,7 @@ const productsQA = [
                 insPts: ['Calories calculated for your metabolism', 'Foods that target your challenge', 'A ready-to-follow meal plan'],
                 load: 'Analyzing your answers…', loadItems: ['Calculating your metabolism', 'Adjusting protein and macros', 'Choosing foods for your goal', 'Building your meal plan'],
                 ready: 'Your New Life Protocol is ready', hello: (n) => n ? `${n}, here is your New Life Protocol` : 'Here is your New Life Protocol',
+                pvEye: 'First result', pvT: 'Your metabolism already has a starting point', pvBmr: 'Estimated basal metabolic rate', pvUnit: 'kcal/day at rest', pvNote: 'Just 4 quick questions about your routine left to set calories, macros and menu.', trust: 'Data stays in your browser · no sign-up · no commitment',
                 bmiT: 'Your BMI', bmiL: ['Under', 'Healthy', 'Overweight', 'Obesity'],
                 macroT: 'Macro split', projT: 'Weight projection', projSub: '12-week estimate following the protocol', weeks: 'weeks', today: 'Today',
                 mealT: 'Calories per meal', habT: 'Your habits', ok: 'On track', att: 'Attention',
@@ -4950,6 +4964,7 @@ const productsQA = [
                 insPts: ['Calorías calculadas para tu metabolismo', 'Alimentos que atacan tu desafío', 'Un plan listo para seguir'],
                 load: 'Analizando tus respuestas…', loadItems: ['Calculando tu metabolismo', 'Ajustando proteínas y macros', 'Eligiendo alimentos para tu objetivo', 'Armando tu plan'],
                 ready: 'Tu Protocolo New Life está listo', hello: (n) => n ? `${n}, este es tu Protocolo New Life` : 'Este es tu Protocolo New Life',
+                pvEye: 'Primer resultado', pvT: 'Tu metabolismo ya tiene un punto de partida', pvBmr: 'Metabolismo basal estimado', pvUnit: 'kcal/día en reposo', pvNote: 'Solo faltan 4 preguntas rápidas sobre tu rutina para definir calorías, macros y menú.', trust: 'Datos solo en tu navegador · sin registro · sin compromiso',
                 bmiT: 'Tu IMC', bmiL: ['Bajo', 'Saludable', 'Sobrepeso', 'Obesidad'],
                 macroT: 'División de macros', projT: 'Proyección de peso', projSub: 'Estimación en 12 semanas siguiendo el protocolo', weeks: 'semanas', today: 'Hoy',
                 mealT: 'Calorías por comida', habT: 'Tus hábitos', ok: 'Bien', att: 'Atención',
@@ -5079,7 +5094,7 @@ const productsQA = [
             qzLoadTimers.forEach(clearTimeout); qzLoadTimers = [];
             const scr = QZ_SCREENS[qz.screen || 0];
             qz.step = scr === 'result' ? 3 : 0;
-            const nQ = 9, idx = Math.max(1, Math.min(qz.screen || 0, nQ));
+            const nQ = 9, pvAt = QZ_SCREENS.indexOf('preview'), idx = Math.max(1, Math.min((qz.screen || 0) - ((qz.screen || 0) >= pvAt ? 1 : 0), nQ));
             const head = scr === 'intro' || scr === 'loading' || scr === 'result' ? '' : `<div class="qf-head">
                     ${qz.screen ? `<button type="button" class="qf-back" data-back aria-label="${t.back}"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>` : '<span class="qf-back-sp"></span>'}
                     <div class="qf-prog"><i style="width:${idx / nQ * 100}%"></i></div><small>${u.of(idx, nQ)}</small></div>`;
@@ -5138,6 +5153,14 @@ const productsQA = [
                     </div>
                     <p class="qz-err" id="qz-err" aria-live="polite"></p>
                     <button type="button" class="qf-cta" id="qz-body-next">${u.cont} <i class="fas fa-arrow-right" aria-hidden="true"></i></button>`;
+            } else if (scr === 'preview') {
+                const c = qzCalc(), bmr = Math.round(c.tdee / [1.2, 1.375, 1.55, 1.725][qz.activity]);
+                body = `<div class="qf-pv"><span class="qz-eyebrow"><i class="fas fa-circle-check" aria-hidden="true"></i> ${u.pvEye}</span>
+                    <h3 class="qf-q">${u.pvT}</h3>
+                    <div class="qf-pv-cards"><div class="qf-card"><small>${u.bmiT}</small>${qzGauge(c.bmi)}</div>
+                        <div class="qf-card qf-pv-bmr"><small>${u.pvBmr}</small><b>${bmr.toLocaleString(qzLoc())}</b><span>${u.pvUnit}</span></div></div>
+                    <p class="qf-sub">${u.pvNote}</p>
+                    <button type="button" class="qf-cta" data-next>${u.cont} <i class="fas fa-arrow-right" aria-hidden="true"></i></button></div>`;
             } else if (scr === 'activity') {
                 const ics = ['fa-couch', 'fa-person-walking', 'fa-person-running', 'fa-fire'];
                 body = `<h3 class="qf-q">${u.actQ}</h3>
@@ -5200,7 +5223,8 @@ const productsQA = [
                 </div>`;
             }
             box.className = 'qz qf' + (scr === 'result' ? ' qf-wide-mode' : '');
-            box.innerHTML = head + `<div class="qf-screen qf-s-${scr}">${body}</div>`;
+            const trust = ['sex', 'body', 'activity', 'sleep', 'water', 'meals'].includes(scr) ? `<p class="qf-trust"><i class="fas fa-lock" aria-hidden="true"></i> ${u.trust}</p>` : '';
+            box.innerHTML = head + `<div class="qf-screen qf-s-${scr}">${body}</div>` + trust;
 
             const next = () => qzGo((qz.screen || 0) + 1);
             box.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => { if (qz.goal !== b.dataset.goal) { qz.problem = null; qz.picks = qz.picks.filter(k => !k.startsWith(qz.goal + ':')); } qz.goal = b.dataset.goal; b.classList.add('is-on'); setTimeout(next, 220); });
